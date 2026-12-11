@@ -66,3 +66,28 @@ def load_intraday(symbol: str, interval: str = "60m", refresh: bool = False) -> 
     df = df[["Open", "High", "Low", "Close", "Volume"]]
     df.to_csv(cache)
     return df
+
+
+# leveraged ETF -> (index ETF, leverage, expense ratio)
+LEVERAGED = {
+    "TQQQ": ("QQQ", 3.0, 0.0084),
+    "QLD": ("QQQ", 2.0, 0.0095),
+    "UPRO": ("SPY", 3.0, 0.0091),
+    "SSO": ("SPY", 2.0, 0.0089),
+}
+
+
+def load_universe(start: str, base=("SPY", "QQQ", "TLT", "GLD", "BIL"), leveraged=tuple(LEVERAGED),
+                  refresh: bool = False, verbose: bool = True) -> pd.DataFrame:
+    """Daily closes for the base ETFs plus leveraged ETFs, each leveraged fund extended back
+    with a synthetic series before its launch."""
+    px = load_panel(list(base), start, refresh=refresh)
+    for sym in leveraged:
+        idx_sym, lev, fee = LEVERAGED[sym]
+        real = load_prices(sym, start, refresh=refresh)
+        synth = synthetic_leveraged(px[idx_sym], px["BIL"], lev, fee, sym)
+        px[sym] = splice(synth, real).reindex(px.index)
+        if verbose:
+            both = pd.concat([synth.pct_change(), real.pct_change()], axis=1).dropna()
+            print(f"{sym}: real from {real.index[0].date()}, synthetic/real daily corr {both.corr().iloc[0, 1]:.4f}")
+    return px

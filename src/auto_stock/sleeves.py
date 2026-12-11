@@ -33,10 +33,14 @@ def leveraged_trend(px: pd.DataFrame, signal_sym="QQQ", lev_sym="TQQQ", cash_sym
 
 
 def mean_reversion(px: pd.DataFrame, symbols=("SPY", "QQQ"), cash_sym="BIL", rsi_entry=10.0,
-                   trend_window=200, exit_window=5, max_hold=5) -> pd.DataFrame:
+                   trend_window=200, exit_window=5, max_hold=5,
+                   trade_map: dict | None = None) -> pd.DataFrame:
     """Buy an uptrending ETF after a sharp short-term dip (RSI(2) below `rsi_entry`,
     close above its 200-day SMA). Exit when it closes above its 5-day SMA or after
-    `max_hold` days. Each symbol gets an equal slice; idle slices sit in T-bills."""
+    `max_hold` days. Each symbol gets an equal slice; idle slices sit in T-bills.
+    `trade_map` trades a different (e.g. leveraged) ETF on a symbol's signal,
+    such as {"SPY": "UPRO", "QQQ": "TQQQ"}."""
+    trade_map = trade_map or {}
     w = pd.DataFrame(0.0, index=px.index, columns=px.columns)
     slice_ = 1.0 / len(symbols)
     for sym in symbols:
@@ -54,8 +58,8 @@ def mean_reversion(px: pd.DataFrame, symbols=("SPY", "QQQ"), cash_sym="BIL", rsi
             elif r.iloc[t] < rsi_entry and p.iloc[t] > trend.iloc[t]:
                 held, days = True, 0
             pos[t] = held
-        w[sym] = pos * slice_
-    w[cash_sym] = 1 - w[list(symbols)].sum(axis=1)
+        w[trade_map.get(sym, sym)] += pos * slice_
+    w[cash_sym] = 1 - w.drop(columns=cash_sym).sum(axis=1)
     return w
 
 

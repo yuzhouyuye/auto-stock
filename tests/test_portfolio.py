@@ -48,3 +48,12 @@ def test_share_sim_tracks_shadow_and_never_goes_negative_cash():
 def test_hysteresis_switch():
     dd = pd.Series([0, -0.1, -0.3, -0.2, -0.05, 0])
     assert list(hysteresis_switch(dd, 0.25, 0.10)) == [1, 1, 0, 0, 1, 1]
+
+
+def test_mean_reversion_trade_map_moves_weight_to_leveraged_etf():
+    px = _px()
+    base = mean_reversion(px, rsi_entry=30, trend_window=20)
+    mapped = mean_reversion(px, rsi_entry=30, trend_window=20, trade_map={"SPY": "TQQQ"})
+    assert mapped["SPY"].sum() == 0
+    assert np.allclose(mapped["TQQQ"], base["SPY"])
+    assert np.allclose(mapped.sum(axis=1), 1.0)

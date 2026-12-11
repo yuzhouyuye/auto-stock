@@ -15,38 +15,29 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import pandas as pd
 
-from auto_stock.data import load_intraday, load_panel, load_prices, splice, synthetic_leveraged
+from auto_stock.data import load_intraday, load_universe
 from auto_stock.portfolio import PortfolioConfig, combine, drawdown, shadow_returns, simulate_shares, stats
 from auto_stock.sleeves import defensive_rotation, intraday_momentum, leveraged_trend, mean_reversion
 
 REPORTS = Path(__file__).resolve().parents[1] / "reports"
 pd.set_option("display.width", 160)
 
-# coordinator / user framework: 40 trend-leverage, 25 mean reversion, 15 intraday, 20 defensive.
-# The intraday sleeve has only ~2y of data, so the long daily backtest renormalises the other three.
-BUDGETS = {"trend_lev": 40, "mean_rev": 25, "defensive": 20}
-# Per-sleeve drawdown kill switches tested badly (they sell trend sleeves near the bottom and
-# sit out the rebound), so they are off by default; see the variants table.
+# v2 (2026-12-11): mean reversion trades 3x ETFs, trend share raised from 40 to 50, and the
+# portfolio brake is off by default because it cut return without lowering max drawdown much.
+# The intraday sleeve has only ~2y of free hourly data and lost money, so it is left out.
+BUDGETS = {"trend_lev": 50, "mean_rev": 30, "defensive": 20}
+MR_PARAMS = dict(rsi_entry=20, max_hold=10, trade_map={"SPY": "UPRO", "QQQ": "TQQQ"})
+NO_BRAKE = dict(brake_dd=9.0)
 KILL_TESTED = {"trend_lev": (0.50, 0.25), "mean_rev": (0.20, 0.10), "defensive": (0.20, 0.10)}
 VARIANTS = {
-    "40/25/20, no brake": dict(budgets=BUDGETS, brake_dd=9.0),
-    "40/25/20, brake 25% (default)": dict(budgets=BUDGETS),
-    "40/25/20, brake + kill switches": dict(budgets=BUDGETS, kill_switch=KILL_TESTED),
-    "40/25/20, risk-budget sizing": dict(budgets=BUDGETS, sizing="risk", brake_dd=9.0),
-    "60/20/20, no brake": dict(budgets={"trend_lev": 60, "mean_rev": 20, "defensive": 20}, brake_dd=9.0),
+    "50/30/20, no brake (default)": dict(budgets=BUDGETS, **NO_BRAKE),
+    "50/30/20, brake 25%": dict(budgets=BUDGETS),
+    "50/30/20, brake 35%": dict(budgets=BUDGETS, brake_dd=0.35, brake_reset=0.15),
+    "50/30/20, per-sleeve kill switches": dict(budgets=BUDGETS, kill_switch=KILL_TESTED, **NO_BRAKE),
+    "40/25/20, no brake": dict(budgets={"trend_lev": 40, "mean_rev": 25, "defensive": 20}, **NO_BRAKE),
+    "60/25/15, no brake": dict(budgets={"trend_lev": 60, "mean_rev": 25, "defensive": 15}, **NO_BRAKE),
+    "50/30/20, risk-budget sizing": dict(budgets=BUDGETS, sizing="risk", **NO_BRAKE),
 }
-
-
-def build_prices(warm_start: str, refresh: bool) -> pd.DataFrame:
-    px = load_panel(["SPY", "QQQ", "TLT", "GLD", "BIL"], warm_start, refresh=refresh)
-    real = load_prices("TQQQ", warm_start, refresh=refresh)
-    synth = synthetic_leveraged(px["QQQ"], px["BIL"])
-    px["TQQQ"] = splice(synth, real).reindex(px.index)
-    # sanity check of the synthetic series against the real fund
-    both = pd.concat([synth.pct_change(), real.pct_change()], axis=1).dropna()
-    print(f"synthetic vs real TQQQ daily-return correlation: {both.corr().iloc[0, 1]:.4f} "
-          f"(real fund from {real.index[0].date()})")
-    return px
 
 
 def main():
@@ -57,10 +48,10 @@ def main():
     a = ap.parse_args()
     REPORTS.mkdir(exist_ok=True)
 
-    px_all = build_prices("2007-05-30", a.refresh)
+    px_all = load_universe("2007-05-30", refresh=a.refresh)
     sleeves_all = {
         "trend_lev": leveraged_trend(px_all),
-        "mean_rev": mean_reversion(px_all),
+        "mean_rev": mean_reversion(px_all, **MR_PARAMS),
         "defensive": defensive_rotation(px_all),
     }
     px = px_all.loc[a.start:]
@@ -73,6 +64,9 @@ def main():
     eq = (1 + rets).cumprod()
     t1 = pd.DataFrame({n: stats(eq[n]) for n in eq})
     t1.loc["time_in_mkt"] = [round(float((1 - w["BIL"]).mean()), 3) for w in sleeves.values()] + [1.0, 1.0]
+    for half in (("2008", "2016"), ("2017", "2026")):
+        sub = (1 + rets.loc[half[0]:half[1]]).cumprod()
+        t1.loc[f"cagr {half[0]}-{half[1]}"] = [stats(sub[c])["cagr"] for c in sub]
     print(f"\n=== 1. sleeves alone, {px.index[0].date()} -> {px.index[-1].date()} ===")
     print(t1.to_string())
     print("\ndaily-return correlation")
@@ -91,7 +85,7 @@ def main():
           f"hit rate {((im['ret'] > 0) & (im['side'] != 0)).sum() / max((im['side'] != 0).sum(), 1):.1%}")
 
     # ---------------------------------------------------------------- 3. combined
-    cfg = PortfolioConfig(budgets=BUDGETS, sizing=a.sizing)
+    cfg = PortfolioConfig(budgets=BUDGETS, sizing=a.sizing, **NO_BRAKE)
     target, diag = combine(px, sleeves, cfg)
     print(f"\n=== 3. combined portfolio ({a.sizing} sizing), share-level with IBKR commissions ===")
     print("average sleeve allocation:", diag["alloc"].mean().round(3).to_dict())
