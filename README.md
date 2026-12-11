@@ -64,6 +64,7 @@ uv run python scripts/run_portfolio.py --sizing risk       # 按风险预算分�
 ```bash
 uv run python scripts/rebalance.py              # 预览：只读连接，列出要下的单
 uv run python scripts/rebalance.py --execute    # 确认后下收盘价市价单（MOC）
+uv run python scripts/rebalance.py --budget 10000   # 只用账户里的 1 万美元跑策略
 ```
 
 信号用上一个完整交易日的收盘价算，订单在当天收盘竞价成交，和回测的时序一致。每次运行的记录存在 `logs/`。

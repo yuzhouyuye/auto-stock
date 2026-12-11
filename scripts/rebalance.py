@@ -48,6 +48,8 @@ def main():
     ap.add_argument("--yes", action="store_true", help="skip the confirmation prompt (with --execute)")
     ap.add_argument("--offline", action="store_true", help="no IBKR: pretend account with --capital in cash")
     ap.add_argument("--capital", type=float, default=10_000.0)
+    ap.add_argument("--budget", type=float, default=None,
+                    help="manage only this many dollars of the account (e.g. 10000), default: whole account")
     ap.add_argument("--no-refresh", action="store_true", help="use cached prices")
     a = ap.parse_args()
     load_dotenv(ROOT / ".env")
@@ -74,8 +76,10 @@ def main():
         print(f"\nnot managed by this strategy, left untouched: {sorted(missing)}")
         positions = {s: q for s, q in positions.items() if s not in missing}
 
-    orders = plan_orders(targets, positions, prices, nlv)
-    print(f"\naccount {account}  net liquidation ${nlv:,.2f}  positions {positions or '{}'}")
+    base = min(nlv, a.budget) if a.budget else nlv
+    orders = plan_orders(targets, positions, prices, base)
+    print(f"\naccount {account}  net liquidation ${nlv:,.2f}  strategy budget ${base:,.2f}  "
+          f"positions {positions or '{}'}")
     if not orders:
         print("no orders needed (all positions within the 2% drift band)")
     for o in orders:
@@ -84,7 +88,7 @@ def main():
 
     LOGS.mkdir(exist_ok=True)
     log = {"time": datetime.now(NY).isoformat(), "account": account, "asof": str(asof.date()),
-           "net_liquidation": nlv, "positions": positions, "targets": targets,
+           "net_liquidation": nlv, "budget": base, "positions": positions, "targets": targets,
            "orders": [o.__dict__ for o in orders], "executed": False}
 
     if a.execute and orders and broker is not None:
