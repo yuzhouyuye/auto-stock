@@ -17,17 +17,12 @@ import pandas as pd
 
 from auto_stock.data import load_intraday, load_universe
 from auto_stock.portfolio import PortfolioConfig, combine, drawdown, shadow_returns, simulate_shares, stats
-from auto_stock.sleeves import defensive_rotation, intraday_momentum, leveraged_trend, mean_reversion
+from auto_stock.sleeves import intraday_momentum
+from auto_stock.targets import BUDGETS, NO_BRAKE, build_sleeves
 
 REPORTS = Path(__file__).resolve().parents[1] / "reports"
 pd.set_option("display.width", 160)
 
-# v2 (2026-12-11): mean reversion trades 3x ETFs, trend share raised from 40 to 50, and the
-# portfolio brake is off by default because it cut return without lowering max drawdown much.
-# The intraday sleeve has only ~2y of free hourly data and lost money, so it is left out.
-BUDGETS = {"trend_lev": 50, "mean_rev": 30, "defensive": 20}
-MR_PARAMS = dict(rsi_entry=20, max_hold=10, trade_map={"SPY": "UPRO", "QQQ": "TQQQ"})
-NO_BRAKE = dict(brake_dd=9.0)
 KILL_TESTED = {"trend_lev": (0.50, 0.25), "mean_rev": (0.20, 0.10), "defensive": (0.20, 0.10)}
 VARIANTS = {
     "50/30/20, no brake (default)": dict(budgets=BUDGETS, **NO_BRAKE),
@@ -49,11 +44,7 @@ def main():
     REPORTS.mkdir(exist_ok=True)
 
     px_all = load_universe("2007-05-30", refresh=a.refresh)
-    sleeves_all = {
-        "trend_lev": leveraged_trend(px_all),
-        "mean_rev": mean_reversion(px_all, **MR_PARAMS),
-        "defensive": defensive_rotation(px_all),
-    }
+    sleeves_all = build_sleeves(px_all)
     px = px_all.loc[a.start:]
     sleeves = {n: w.loc[a.start:] for n, w in sleeves_all.items()}
 

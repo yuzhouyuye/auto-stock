@@ -30,6 +30,9 @@ uv run python scripts/run_portfolio.py --sizing risk       # 按风险预算分�
 | `src/auto_stock/sleeves.py` | 四个子策略：杠杆趋势、短线均值回归、防御轮动、日内动量 |
 | `src/auto_stock/portfolio.py` | 子策略合成、组合刹车、按整股模拟（IBKR 佣金） |
 | `scripts/run_backtest.py` | 单策略回测：SPY 200 日均线 |
+| `src/auto_stock/targets.py` | 正式策略的唯一定义，回测和模拟盘共用 |
+| `src/auto_stock/live/` | IBKR 连接（只允许模拟账户）和下单计划 |
+| `scripts/rebalance.py` | 模拟盘调仓：默认只预览，`--execute` 才下单 |
 | `scripts/run_portfolio.py` | 多策略组合回测：子策略、相关性、$1 万与 $100 万对比、参数变体 |
 
 ## 第一个策略：SPY 200 日均线趋势
@@ -46,3 +49,21 @@ uv run python scripts/run_portfolio.py --sizing risk       # 按风险预算分�
 | 防御轮动 | 每月持有 TLT/GLD/BIL 中 6 个月动量最强者 | 20% |
 
 组合刹车（回撤超过阈值时减半仓）和单策略止损代码都在，但回测显示它们降收益却几乎不降回撤，默认关闭；参数对比见 `run_portfolio.py` 输出的 variants 表。杠杆 ETF 上市前的历史用指数 ETF 合成（与真实基金日收益相关系数 0.996 以上）。
+
+## IBKR 模拟盘
+
+只连模拟账户：端口必须是 4002（IB Gateway 模拟）或 7497（TWS 模拟），账户号必须以 `DU` 开头，否则直接拒绝，代码里没有关闭这个保护的开关。账号密码只在 IB Gateway 里登录，不进代码。
+
+一次性设置：
+1. 打开 IB Gateway，选 **IB API** 和 **Paper Trading**，用模拟账户登录
+2. Configure → Settings → API → Settings：勾选 Enable ActiveX and Socket Clients，取消 Read-Only API，端口确认是 4002，Trusted IPs 留 127.0.0.1
+3. `cp .env.example .env`
+
+每个交易日（纽约时间 15:45 前，盘前也可以）运行：
+
+```bash
+uv run python scripts/rebalance.py              # 预览：只读连接，列出要下的单
+uv run python scripts/rebalance.py --execute    # 确认后下收盘价市价单（MOC）
+```
+
+信号用上一个完整交易日的收盘价算，订单在当天收盘竞价成交，和回测的时序一致。每次运行的记录存在 `logs/`。
