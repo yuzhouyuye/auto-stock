@@ -1,0 +1,6 @@
+
+# local data and outputs
+data/
+reports/
+.env
+*.ini
