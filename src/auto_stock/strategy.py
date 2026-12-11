@@ -1,4 +1,4 @@
-"""Signal generation. A signal is the target exposure (0..1) decided at a day's close."""
+"""Signals and indicators. A signal is the target exposure decided at a day's close."""
 import pandas as pd
 
 
@@ -12,3 +12,11 @@ def sma_trend(prices: pd.Series, window: int = 200) -> pd.Series:
 
 def buy_and_hold(prices: pd.Series) -> pd.Series:
     return pd.Series(1.0, index=prices.index)
+
+
+def rsi(prices: pd.Series, window: int = 2) -> pd.Series:
+    """Wilder RSI."""
+    d = prices.diff()
+    up = d.clip(lower=0).ewm(alpha=1 / window, adjust=False).mean()
+    down = (-d.clip(upper=0)).ewm(alpha=1 / window, adjust=False).mean()
+    return 100 - 100 / (1 + up / down)
